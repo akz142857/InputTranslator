@@ -319,7 +319,7 @@ struct ContentView: View {
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("reply-empty-state")
             Text(controller.message ?? (!controller.supportsReplyReading
-                ? L10n.text("从 Terminal 或 iTerm2 打开可读取当前会话，也可以翻译复制好的回复。")
+                ? L10n.text("从 Terminal、iTerm2 或 Nodal Studio 打开可读取当前会话，也可以翻译复制好的回复。")
                 : L10n.text("等助手回复完成后自动翻译。")))
                 .font(.callout)
                 .foregroundStyle(.secondary)

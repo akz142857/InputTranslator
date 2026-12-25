@@ -521,67 +521,67 @@
         }
       }
     },
-    "从 Terminal 或 iTerm2 打开可读取当前会话，也可以翻译复制好的回复。": {
+    "从 Terminal、iTerm2 或 Nodal Studio 打开可读取当前会话，也可以翻译复制好的回复。": {
       "extractionState": "manual",
       "localizations": {
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "افتح من Terminal أو iTerm2 لقراءة الجلسة الحالية، أو ترجم ردًا نسخته."
+            "value": "افتح من Terminal أو iTerm2 أو Nodal Studio لقراءة الجلسة الحالية، أو ترجم ردًا نسخته."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Öffnen Sie das Fenster aus Terminal oder iTerm2, um die aktuelle Sitzung zu lesen. Sie können auch eine kopierte Antwort übersetzen."
+            "value": "Öffnen Sie das Fenster aus Terminal, iTerm2 oder Nodal Studio, um die aktuelle Sitzung zu lesen. Sie können auch eine kopierte Antwort übersetzen."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Open from Terminal or iTerm2 to read the current session, or translate a reply you’ve copied."
+            "value": "Open from Terminal, iTerm2, or Nodal Studio to read the current session, or translate a reply you’ve copied."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Abre desde Terminal o iTerm2 para leer la sesión actual, o traduce una respuesta que hayas copiado."
+            "value": "Abre desde Terminal, iTerm2 o Nodal Studio para leer la sesión actual, o traduce una respuesta que hayas copiado."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ouvrez depuis Terminal ou iTerm2 pour lire la session en cours, ou traduisez une réponse copiée."
+            "value": "Ouvrez depuis Terminal, iTerm2 ou Nodal Studio pour lire la session en cours, ou traduisez une réponse copiée."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "Terminal または iTerm2 から開くと現在のセッションを読めます。コピーした返信も翻訳できます。"
+            "value": "Terminal、iTerm2、または Nodal Studio から開くと現在のセッションを読めます。コピーした返信も翻訳できます。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "Terminal 또는 iTerm2에서 열어 현재 세션을 읽거나, 복사한 답변을 번역할 수 있습니다."
+            "value": "Terminal, iTerm2 또는 Nodal Studio에서 열어 현재 세션을 읽거나, 복사한 답변을 번역할 수 있습니다."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Abra pelo Terminal ou iTerm2 para ler a sessão atual ou traduza uma resposta copiada."
+            "value": "Abra pelo Terminal, iTerm2 ou Nodal Studio para ler a sessão atual ou traduza uma resposta copiada."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "从 Terminal 或 iTerm2 打开可读取当前会话，也可以翻译复制好的回复。"
+            "value": "从 Terminal、iTerm2 或 Nodal Studio 打开可读取当前会话，也可以翻译复制好的回复。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "從 Terminal 或 iTerm2 開啟可讀取當前會話，也可以翻譯拷貝好的回覆。"
+            "value": "從 Terminal、iTerm2 或 Nodal Studio 開啟可讀取當前會話，也可以翻譯拷貝好的回覆。"
           }
         }
       }
@@ -9101,67 +9101,67 @@
         }
       }
     },
-    "请回到 Terminal 或 iTerm2 的助手会话，再读取当前回复。": {
+    "请回到 Terminal、iTerm2 或 Nodal Studio 的助手会话，再读取当前回复。": {
       "extractionState": "manual",
       "localizations": {
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "ارجع إلى المساعد في Terminal أو iTerm2 لقراءة الرد الحالي."
+            "value": "ارجع إلى المساعد في Terminal أو iTerm2 أو Nodal Studio لقراءة الرد الحالي."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Wechseln Sie zum Assistenten in Terminal oder iTerm2, um die aktuelle Antwort zu lesen."
+            "value": "Wechseln Sie zum Assistenten in Terminal, iTerm2 oder Nodal Studio, um die aktuelle Antwort zu lesen."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Return to the assistant in Terminal or iTerm2 to read the current reply."
+            "value": "Return to the assistant in Terminal, iTerm2, or Nodal Studio to read the current reply."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Vuelve al asistente en Terminal o iTerm2 para leer la respuesta actual."
+            "value": "Vuelve al asistente en Terminal, iTerm2 o Nodal Studio para leer la respuesta actual."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Revenez à l’assistant dans Terminal ou iTerm2 pour lire la réponse en cours."
+            "value": "Revenez à l’assistant dans Terminal, iTerm2 ou Nodal Studio pour lire la réponse en cours."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "現在の返信を読むには、Terminal または iTerm2 のアシスタントに戻ってください。"
+            "value": "現在の返信を読むには、Terminal、iTerm2、または Nodal Studio のアシスタントに戻ってください。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "현재 답변을 읽으려면 Terminal 또는 iTerm2의 어시스턴트로 돌아가세요."
+            "value": "현재 답변을 읽으려면 Terminal, iTerm2 또는 Nodal Studio의 어시스턴트로 돌아가세요."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Volte ao assistente no Terminal ou iTerm2 para ler a resposta atual."
+            "value": "Volte ao assistente no Terminal, iTerm2 ou Nodal Studio para ler a resposta atual."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "请回到 Terminal 或 iTerm2 的助手会话，再读取当前回复。"
+            "value": "请回到 Terminal、iTerm2 或 Nodal Studio 的助手会话，再读取当前回复。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "請回到 Terminal 或 iTerm2 的助理會話，再讀取當前回覆。"
+            "value": "請回到 Terminal、iTerm2 或 Nodal Studio 的助理會話，再讀取當前回覆。"
           }
         }
       }

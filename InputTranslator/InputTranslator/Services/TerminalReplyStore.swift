@@ -24,7 +24,15 @@ nonisolated struct TerminalJob: Codable, Equatable {
         guard tty.range(of: #"^/dev/ttys[0-9A-Za-z]+$"#, options: .regularExpression) != nil else { return nil }
         var info = stat()
         guard stat(tty, &info) == 0, info.st_mode & S_IFMT == S_IFCHR else { return nil }
-        let device = UInt32(bitPattern: info.st_rdev)
+        return foreground(on: UInt32(bitPattern: info.st_rdev))
+    }
+
+    static func foreground(forProcess pid: pid_t) -> Self? {
+        guard pid > 1, let process = processInfo(pid), process.e_tdev != UInt32.max else { return nil }
+        return foreground(on: process.e_tdev)
+    }
+
+    static func foreground(on device: UInt32) -> Self? {
         let capacity = 256
         var pids = [pid_t](repeating: 0, count: capacity)
         let bytes = pids.withUnsafeMutableBytes { buffer in
@@ -115,7 +123,7 @@ nonisolated struct TerminalReplyStore {
         )
     }
 
-    private static func userTemporaryDirectory() -> URL {
+    static func userTemporaryDirectory() -> URL {
         // Use a common directory even if the terminal's login shell overrides TMPDIR.
         let key = Int32(_CS_DARWIN_USER_TEMP_DIR)
         let size = confstr(key, nil, 0)

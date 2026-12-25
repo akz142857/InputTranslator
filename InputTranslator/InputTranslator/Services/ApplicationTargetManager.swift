@@ -7,11 +7,13 @@ struct ApplicationTarget: Equatable {
     let window: AXUIElement
     let input: AXUIElement
     var herdrFocus: HerdrFocus?
+    var nodalStudioFocus: NodalStudioFocus?
 
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.pid == rhs.pid && lhs.launchDate == rhs.launchDate
             && CFEqual(lhs.window, rhs.window) && CFEqual(lhs.input, rhs.input)
             && lhs.herdrFocus == rhs.herdrFocus
+            && lhs.nodalStudioFocus == rhs.nodalStudioFocus
     }
 }
 
@@ -34,8 +36,13 @@ enum ApplicationTargetManager {
         }
         let application = AXUIElementCreateApplication(app.processIdentifier)
         _ = AXUIElementSetMessagingTimeout(application, focusTimeout)
-        guard let window = element(application, kAXFocusedWindowAttribute),
-              let input = element(application, kAXFocusedUIElementAttribute) else { return nil }
+        guard let window = element(application, kAXFocusedWindowAttribute) else { return nil }
+        if app.bundleIdentifier == PasteDestination.nodalStudio.bundleIdentifier,
+           let focus = try? NodalStudioAdapter.focus(for: app.processIdentifier) {
+            return ApplicationTarget(pid: app.processIdentifier, launchDate: app.launchDate,
+                                     window: window, input: window, nodalStudioFocus: focus)
+        }
+        guard let input = element(application, kAXFocusedUIElementAttribute) else { return nil }
         _ = AXUIElementSetMessagingTimeout(input, focusTimeout)
         if app.bundleIdentifier == PasteDestination.herdr.bundleIdentifier,
            CFEqual(input, window), let executable = app.executableURL,
@@ -50,8 +57,9 @@ enum ApplicationTargetManager {
         var settable = DarwinBoolean(false)
         let valueSettable = AXUIElementIsAttributeSettable(input, kAXValueAttribute as CFString, &settable) == .success
             ? settable.boolValue : nil
-        // A terminal's text area is a read-only screen that still accepts keyboard input.
-        let terminalScreen = TerminalReplyReader.supports(app.bundleIdentifier) && role == kAXTextAreaRole
+        // A native terminal's text area is a read-only screen that still accepts keyboard input.
+        let terminalScreen = [PasteDestination.terminal.rawValue, PasteDestination.iTerm.rawValue]
+            .contains(app.bundleIdentifier) && role == kAXTextAreaRole
         guard acceptsTextInput(role: role, subrole: subrole, enabled: enabled,
                                editable: terminalScreen ? nil : editable,
                                valueSettable: terminalScreen ? nil : valueSettable),

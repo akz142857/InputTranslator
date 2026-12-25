@@ -13,6 +13,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     private var statusItem: NSStatusItem?
     private var settingsWindow: NSWindow?
     private var replyChanges: DispatchSourceFileSystemObject?
+    private var nodalStudioFocusChanges: DispatchSourceFileSystemObject?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -22,6 +23,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         replyChanges = try? TerminalReplyStore().observeChanges { [weak self] in
             self?.controller.refreshLiveReply()
         }
+        attachNodalStudioFocusObserver()
         controller.onInterfaceLanguageChange = { [weak self] in
             self?.refreshMainMenuLanguage()
             self?.settingsWindow?.title = L10n.text("InputTranslator 设置")
@@ -109,6 +111,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     func applicationWillTerminate(_ notification: Notification) {
         controller.savePanelPlacement()
         replyChanges?.cancel()
+        nodalStudioFocusChanges?.cancel()
         NotificationCenter.default.removeObserver(self)
         NSWorkspace.shared.notificationCenter.removeObserver(self)
         hotkeys.stop()
@@ -204,7 +207,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
 
     @objc private func activeApplicationChanged(_ notification: Notification) {
         if let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication {
+            if app.bundleIdentifier == PasteDestination.nodalStudio.rawValue {
+                attachNodalStudioFocusObserver()
+            }
             controller.activeApplicationChanged(to: app)
+        }
+    }
+
+    private func attachNodalStudioFocusObserver() {
+        guard nodalStudioFocusChanges == nil else { return }
+        nodalStudioFocusChanges = NodalStudioAdapter.observeChanges { [weak self] in
+            self?.controller.refreshLiveReply()
         }
     }
 

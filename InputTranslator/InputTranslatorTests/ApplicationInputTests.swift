@@ -19,6 +19,7 @@ final class ApplicationInputTests: XCTestCase {
         XCTAssertTrue(settings.automaticallySubmits(to: PasteDestination.iTerm.rawValue))
         XCTAssertTrue(settings.automaticallySubmits(to: PasteDestination.terminal.rawValue))
         XCTAssertFalse(settings.automaticallySubmits(to: PasteDestination.herdr.rawValue))
+        XCTAssertFalse(settings.automaticallySubmits(to: PasteDestination.nodalStudio.rawValue))
         XCTAssertFalse(settings.automaticallySubmits(to: "com.apple.TextEdit"))
         XCTAssertFalse(settings.automaticallySubmits(to: nil))
         settings.setAutomaticallySubmits(false, to: PasteDestination.iTerm.rawValue)
@@ -80,7 +81,59 @@ final class ApplicationInputTests: XCTestCase {
             enabled: true, editable: nil, valueSettable: false))
         XCTAssertTrue(TerminalReplyReader.supports(PasteDestination.terminal.rawValue))
         XCTAssertTrue(TerminalReplyReader.supports(PasteDestination.iTerm.rawValue))
+        XCTAssertTrue(TerminalReplyReader.supports(PasteDestination.nodalStudio.rawValue))
         XCTAssertFalse(TerminalReplyReader.supports(PasteDestination.herdr.rawValue))
+    }
+
+    func testNodalStudioFocusValidatesPayloadAndPrivateDirectory() throws {
+        let valid = Data(#"{"version":1,"pid":4321,"window":"main","terminal":"term-1","tty":"/dev/ttys005","shell_pid":4400,"focused":true,"overlay":false}"#.utf8)
+        XCTAssertEqual(
+            try NodalStudioAdapter.decodeFocus(valid, expectedPID: 4321),
+            NodalStudioFocus(pid: 4321, window: "main", terminal: "term-1", tty: "/dev/ttys005", shellPID: 4400)
+        )
+        let shellOnly = Data(#"{"version":1,"pid":4321,"window":"main","terminal":"term-2","tty":"","shell_pid":4401,"focused":true}"#.utf8)
+        XCTAssertEqual(
+            try NodalStudioAdapter.decodeFocus(shellOnly, expectedPID: 4321),
+            NodalStudioFocus(pid: 4321, window: "main", terminal: "term-2", tty: nil, shellPID: 4401)
+        )
+        let remotePane = Data(#"{"version":1,"pid":4321,"window":"main","terminal":"remote-1","focused":true}"#.utf8)
+        XCTAssertEqual(
+            try NodalStudioAdapter.decodeFocus(remotePane, expectedPID: 4321),
+            NodalStudioFocus(pid: 4321, window: "main", terminal: "remote-1", tty: nil, shellPID: nil)
+        )
+        XCTAssertThrowsError(try NodalStudioAdapter.decodeFocus(valid, expectedPID: 9999))
+        for invalid in [
+            #"{"version":2,"pid":4321,"window":"main","terminal":"term-1","tty":"/dev/ttys005","focused":true}"#,
+            #"{"version":1,"pid":4321,"window":"main","terminal":"term-1","tty":"/dev/ttys005","focused":false}"#,
+            #"{"version":1,"pid":4321,"window":"main","terminal":"term-1","tty":"/dev/ttys005","focused":true,"overlay":true}"#,
+            #"{"version":1,"pid":4321,"window":"","terminal":"term-1","tty":"/dev/ttys005","focused":true}"#,
+            #"{"version":1,"pid":4321,"window":"main","terminal":"","tty":"/dev/ttys005","focused":true}"#,
+            #"{"version":1,"pid":4321,"window":"main","terminal":"term-1","tty":"/etc/passwd","focused":true}"#,
+            #"{"version":1,"pid":4321,"window":"main","terminal":"term-1","tty":"/dev/ttys005","shell_pid":1,"focused":true}"#
+        ] {
+            XCTAssertThrowsError(try NodalStudioAdapter.decodeFocus(Data(invalid.utf8), expectedPID: 4321))
+        }
+
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false,
+                                                attributes: [.posixPermissions: 0o700])
+        let focusFile = directory.appendingPathComponent(NodalStudioAdapter.fileName)
+        try valid.write(to: focusFile)
+        XCTAssertEqual(
+            try NodalStudioAdapter.focus(for: 4321, in: directory),
+            NodalStudioFocus(pid: 4321, window: "main", terminal: "term-1", tty: "/dev/ttys005", shellPID: 4400)
+        )
+
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: directory.path)
+        XCTAssertThrowsError(try NodalStudioAdapter.focus(for: 4321, in: directory))
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directory.path)
+
+        let linkedTarget = directory.appendingPathComponent("real.json")
+        try valid.write(to: linkedTarget)
+        try FileManager.default.removeItem(at: focusFile)
+        try FileManager.default.createSymbolicLink(at: focusFile, withDestinationURL: linkedTarget)
+        XCTAssertThrowsError(try NodalStudioAdapter.focus(for: 4321, in: directory))
     }
 
     func testHerdrRequiresMatchingActiveTerminalPaneAndNoOverlay() throws {

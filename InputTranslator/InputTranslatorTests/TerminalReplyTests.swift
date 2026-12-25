@@ -194,4 +194,73 @@ final class TerminalReplyTests: XCTestCase {
         try Data(#"{"hooksConfig":{"enabled":false}}"#.utf8).write(to: config)
         XCTAssertEqual(try TerminalHookInstaller(.gemini, configuration: config).status(), .disabled)
     }
+
+    @MainActor func testNodalStudioReplyReaderTracksFocusedPaneAndObservesChanges() async throws {
+        let focusDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let storeDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer {
+            try? FileManager.default.removeItem(at: focusDir)
+            try? FileManager.default.removeItem(at: storeDir)
+        }
+        try FileManager.default.createDirectory(at: focusDir, withIntermediateDirectories: false,
+                                                attributes: [.posixPermissions: 0o700])
+        let store = TerminalReplyStore(directory: storeDir)
+        let jobOne = TerminalJob(device: 10, group: 101, startedSeconds: 1, startedMicroseconds: 2)
+        let jobTwo = TerminalJob(device: 20, group: 202, startedSeconds: 3, startedMicroseconds: 4)
+        let jobEmpty = TerminalJob(device: 30, group: 303, startedSeconds: 5, startedMicroseconds: 6)
+        try store.receive(TerminalHookInput(event: .finishedReply, session: "s1", message: "Claude pane reply"),
+                          assistant: .claude, from: jobOne)
+
+        func writeFocus(_ json: String) throws {
+            let fd = open(focusDir.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+            XCTAssertGreaterThanOrEqual(fd, 0)
+            defer { close(fd) }
+            try LocalFile.replace(at: fd, name: NodalStudioAdapter.fileName, with: Data(json.utf8), mode: 0o600)
+        }
+
+        let resolve: (NodalStudioFocus) -> TerminalJob? = { focus in
+            switch focus.tty {
+            case "/dev/ttys001": jobOne
+            case "/dev/ttys002": jobTwo
+            case "/dev/ttys003": jobEmpty
+            default: nil
+            }
+        }
+
+        try writeFocus(#"{"version":1,"pid":5000,"window":"main","terminal":"t1","tty":"/dev/ttys001","focused":true,"overlay":false}"#)
+        let first = try TerminalReplyReader.readNodalStudio(pid: 5000, focusDirectory: focusDir,
+                                                            storeDirectory: storeDir, resolveJob: resolve)
+        XCTAssertEqual(first.assistant, .claude)
+        XCTAssertEqual(first.text, "Claude pane reply")
+
+        let changed = expectation(description: "Observed Nodal Studio focus update")
+        var observed = false
+        let observer = try XCTUnwrap(NodalStudioAdapter.observeChanges(in: focusDir) {
+            guard !observed else { return }
+            observed = true
+            changed.fulfill()
+        })
+        try store.receive(TerminalHookInput(event: .finishedReply, session: "s2", message: "Codex pane reply"),
+                          assistant: .codex, from: jobTwo)
+        try writeFocus(#"{"version":1,"pid":5000,"window":"main","terminal":"t2","tty":"/dev/ttys002","focused":true,"overlay":false}"#)
+        await fulfillment(of: [changed], timeout: 2)
+        observer.cancel()
+
+        let second = try TerminalReplyReader.readNodalStudio(pid: 5000, focusDirectory: focusDir,
+                                                             storeDirectory: storeDir, resolveJob: resolve)
+        XCTAssertEqual(second.assistant, .codex)
+        XCTAssertEqual(second.text, "Codex pane reply")
+
+        try writeFocus(#"{"version":1,"pid":5000,"window":"main","terminal":"t3","tty":"/dev/ttys003","focused":true}"#)
+        XCTAssertThrowsError(try TerminalReplyReader.readNodalStudio(pid: 5000, focusDirectory: focusDir,
+                                                                     storeDirectory: storeDir, resolveJob: resolve)) { error in
+            XCTAssertEqual(error as? TerminalReplyReader.Failure, .replyUnavailable)
+        }
+
+        try writeFocus(#"{"version":1,"pid":5000,"window":"main","terminal":"t2","tty":"/dev/ttys002","focused":false}"#)
+        XCTAssertThrowsError(try TerminalReplyReader.readNodalStudio(pid: 5000, focusDirectory: focusDir,
+                                                                     storeDirectory: storeDir, resolveJob: resolve)) { error in
+            XCTAssertEqual(error as? TerminalReplyReader.Failure, .sessionUnavailable)
+        }
+    }
 }

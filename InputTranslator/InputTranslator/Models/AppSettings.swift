@@ -11,6 +11,7 @@ struct PasteDestination: RawRepresentable, Hashable, Identifiable {
     static let terminal = Self(rawValue: "com.apple.Terminal")
     static let iTerm = Self(rawValue: "com.googlecode.iterm2")
     static let herdr = Self(rawValue: "dev.herdr.app")
+    static let nodalStudio = Self(rawValue: "com.claycosmos.nodalstudio")
 
     init(rawValue: String) {
         switch rawValue {
@@ -30,14 +31,18 @@ struct PasteDestination: RawRepresentable, Hashable, Identifiable {
         if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleIdentifier) {
             return FileManager.default.displayName(atPath: url.path).replacingOccurrences(of: ".app", with: "")
         }
-        return self == .terminal ? "Terminal" : self == .iTerm ? "iTerm2" : self == .herdr ? "Herdr" : bundleIdentifier
+        return self == .terminal ? "Terminal"
+            : self == .iTerm ? "iTerm2"
+            : self == .herdr ? "Herdr"
+            : self == .nodalStudio ? "Nodal Studio"
+            : bundleIdentifier
     }
 
     static func choices(including selected: Self) -> [Self] {
         let running = NSWorkspace.shared.runningApplications.filter {
             $0.activationPolicy == .regular && $0 != .current
         }.compactMap(\.bundleIdentifier).map { Self(rawValue: $0) }
-        let installed = [Self.terminal, .iTerm, .herdr].filter {
+        let installed = [Self.terminal, .iTerm, .herdr, .nodalStudio].filter {
             NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0.rawValue) != nil
         }
         return [.currentApplication] + Set(running + installed + [selected]).filter { $0 != .currentApplication }
