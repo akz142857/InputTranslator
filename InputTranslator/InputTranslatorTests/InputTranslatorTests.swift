@@ -127,6 +127,33 @@ final class InputTranslatorTests: XCTestCase {
         XCTAssertEqual(try prompt.restore(in: prompt.source), source)
     }
 
+    @MainActor func testQuotedAndNestedFencesKeepTheirCodeAndMarkdownPrefixes() async throws {
+        let quoted = "> ~~~sh\r\n> echo '原样保留'\r\n> ~~~"
+        XCTAssertFalse(ProtectedPrompt(quoted).requiresTranslation(in: .chineseToEnglish))
+
+        let nested = "    ~~~sh\n    echo '嵌套代码'\n    ~~~"
+        let source = "检查\r\n\(quoted)\r\n\r\n- 外层\n  - 内层\n\(nested)\n\n继续"
+        let prompt = ProtectedPrompt(source)
+        XCTAssertFalse(prompt.source.contains("echo"))
+        XCTAssertFalse(prompt.source.contains("~~~"))
+        XCTAssertEqual(try prompt.restore(in: prompt.source), source)
+        let result = try await prompt.translateProse(in: .chineseToEnglish) { requests in
+            XCTAssertEqual(requests.map(\.sourceText), ["检查", "- 外层", "- 内层", "继续"])
+            return Dictionary(uniqueKeysWithValues: requests.compactMap { request in
+                request.clientIdentifier.map { ($0, request.sourceText.replacingOccurrences(of: "检查", with: "Check")) }
+            })
+        }
+        XCTAssertEqual(result, source.replacingOccurrences(of: "检查", with: "Check"))
+    }
+
+    func testUnclosedListFenceStopsAtTheEndOfItsListItem() throws {
+        let source = "- ~~~sh\n  echo '原样保留'\n继续正文"
+        let prompt = ProtectedPrompt(source)
+        XCTAssertFalse(prompt.source.contains("echo"))
+        XCTAssertTrue(prompt.source.contains("继续正文"))
+        XCTAssertEqual(try prompt.restore(in: prompt.source), source)
+    }
+
     @MainActor func testMissingDuplicatedAndReorderedCodeFails() throws {
         let prompt = ProtectedPrompt("`alpha` `beta`")
         let tokens = prompt.source.split(separator: " ").map(String.init)
@@ -264,6 +291,25 @@ final class InputTranslatorTests: XCTestCase {
         XCTAssertTrue(translated.contains("`origin/main`"))
         XCTAssertTrue(translated.contains("(https://example.com/guide)"))
         XCTAssertTrue(translated.contains("```sh\nnpm test\n```"))
+    }
+
+    func testReplyMarkdownTranslatesLinkLabelsWithoutTouchingInlineCodeOrEmphasis() {
+        let source = "😀 [Run `npm test` and **inspect the output**](https://example.com)"
+        let document = ReplyMarkdown(source)
+        let ranges = document.translationRanges(in: TranslationPair.chineseToEnglish.reverse)
+        XCTAssertEqual(ranges.map { String(source[$0]) }, ["Run", "and", "inspect the output"])
+        let translations = [0: "运行", 1: "并", 2: "检查输出"]
+        XCTAssertEqual(document.replacingProse(at: ranges, with: translations),
+                       "😀 [运行 `npm test` 并 **检查输出**](https://example.com)")
+    }
+
+    func testReplyMarkdownKeepsBareLinksOutOfAdjacentTranslationRanges() {
+        let source = "Visit https://example.com/data and use `test`."
+        let document = ReplyMarkdown(source)
+        let ranges = document.translationRanges(in: TranslationPair.chineseToEnglish.reverse)
+        XCTAssertEqual(ranges.map { String(source[$0]) }, ["Visit", "and use"])
+        XCTAssertEqual(document.replacingProse(at: ranges, with: [0: "访问", 1: "并使用"]),
+                       "访问 https://example.com/data 并使用 `test`.")
     }
 
     @MainActor func testEnglishAndCodeOnlyDoNotRequireTranslation() {
@@ -526,7 +572,7 @@ final class InputTranslatorTests: XCTestCase {
             }
             completed.fulfill()
             return TerminalReply(assistant: .claude, text: "Stale terminal reply")
-        })
+        }, frontmostApplication: { nil })
         controller.showComposer()
         controller.showReplyMode()
         defer { controller.dismissPanel() }

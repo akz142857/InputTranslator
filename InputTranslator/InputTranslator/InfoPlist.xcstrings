@@ -1,6 +1,71 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "NSMicrophoneUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "InputTranslator converts your speech into text while you have voice input open."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "开启语音输入时，InputTranslator 会将你的语音转为文字。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "開啟語音輸入時，InputTranslator 會將你的語音轉為文字。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "音声入力中、InputTranslator は音声をテキストに変換します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "음성 입력을 사용하는 동안 InputTranslator가 음성을 텍스트로 변환합니다."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "InputTranslator convertit votre voix en texte lorsque la saisie vocale est active."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "InputTranslator wandelt deine Sprache in Text um, während die Spracheingabe aktiv ist."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "InputTranslator convierte tu voz en texto mientras la entrada de voz está activa."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O InputTranslator converte sua fala em texto enquanto a entrada de voz está ativa."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يحوّل InputTranslator كلامك إلى نص أثناء تشغيل الإدخال الصوتي."
+          }
+        }
+      }
+    },
     "NSAppleEventsUsageDescription": {
       "extractionState": "manual",
       "localizations": {

@@ -10,6 +10,7 @@ enum SettingsPane: Hashable {
 struct SettingsView: View {
     @ObservedObject var controller: InputController
     let updateHotkey: (Hotkey) -> Void
+    var updateVoiceHotkey: (Hotkey) -> Void = { _ in }
     @ObservedObject var settings: AppSettings
 
     static let windowSize = NSSize(width: 630, height: 530)
@@ -250,6 +251,23 @@ struct SettingsView: View {
                 }
                 if let message = controller.hotkeyMessage {
                     Label(message.text, systemImage: "exclamationmark.triangle").foregroundStyle(.secondary)
+                }
+                if #available(macOS 26, *) {
+                    LabeledContent(L10n.text("语音输入")) {
+                        HStack(spacing: 10) {
+                            HotkeyRecorder(
+                                shortcutTitle: settings.voiceHotkey.title,
+                                accessibilityLabel: L10n.text("录制开启或结束语音输入的快捷键"),
+                                accessibilityHelp: L10n.text("按下新组合键，或按 Escape 取消。"),
+                                onChange: updateVoiceHotkey
+                            )
+                            .frame(minWidth: 155)
+                            Button(L10n.text("恢复默认")) { updateVoiceHotkey(.voiceInput) }
+                        }
+                    }
+                    if let message = controller.voiceHotkeyMessage {
+                        Label(message.text, systemImage: "exclamationmark.triangle").foregroundStyle(.secondary)
+                    }
                 }
             }
 

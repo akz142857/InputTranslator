@@ -74,18 +74,26 @@ final class InputController: ObservableObject {
     private let logger = Logger(subsystem: "com.claycosmos.InputTranslator", category: "workflow")
     let updater = AppUpdater()
     let settings: AppSettings
+    let voiceConversation: VoiceConversation?
     @Published var hotkeyMessage: LocalizedMessage?
+    @Published var voiceHotkeyMessage: LocalizedMessage?
     @Published var settingsPane = SettingsPane.general
     @Published private(set) var hookStatuses: [TerminalAssistant: TerminalHookInstaller.Status] = [:]
     @Published private(set) var hookMessages: [TerminalAssistant: Error] = [:]
     var onOpenSettings: (() -> Void)?
     var onOpenConnections: (() -> Void)?
+    var onStartVoice: (() -> Void)?
+    var onLanguagePairChange: ((TranslationPair) -> Void)?
     var onInterfaceLanguageChange: (() -> Void)?
     @Published var replyShortcutAvailable = false
     @Published var loginMessage: LocalizedMessage?
+    private var isApplyingVoiceDraft = false
     @Published var text = "" {
         didSet {
             guard text != oldValue, !isDelivering, !isSwitchingMode else { return }
+            if mode == .compose, !isApplyingVoiceDraft {
+                voiceConversation?.replaceDraft(text)
+            }
             if mode == .readReply { replyOrigin = nil }
             resetPreview()
         }
@@ -112,6 +120,7 @@ final class InputController: ObservableObject {
     private var panel: FloatingPanel?
     private var topDock: TopDockPanel?
     private var topDockDisplayNumber: UInt32?
+    private var isVoiceRecording = false
     private var debounce: Task<Void, Never>?
     private var preparation: Task<Void, Never>?
     @Published private(set) var isComposing = false
@@ -122,6 +131,7 @@ final class InputController: ObservableObject {
     private let readTerminalReply: @MainActor (NSRunningApplication?) async throws -> TerminalReply
     private let readFocusedTarget: @MainActor (NSRunningApplication) async -> ApplicationTarget?
     private let accessibilityAccess: @MainActor () -> Bool
+    private let frontmostApplication: @MainActor () -> NSRunningApplication?
     private var replyReadTask: Task<Void, Never>?
     private var liveReplyTask: Task<Void, Never>?
     private var liveReplyPending = false
@@ -141,7 +151,9 @@ final class InputController: ObservableObject {
         },
         translationResponseTimeout: Duration = .seconds(15),
         readFocusedTarget: @escaping @MainActor (NSRunningApplication) async -> ApplicationTarget? = ApplicationTargetManager.focusedTarget,
-        accessibilityAccess: @escaping @MainActor () -> Bool = { ApplicationTargetManager.hasAccessibilityAccess }
+        accessibilityAccess: @escaping @MainActor () -> Bool = { ApplicationTargetManager.hasAccessibilityAccess },
+        frontmostApplication: @escaping @MainActor () -> NSRunningApplication? = { NSWorkspace.shared.frontmostApplication },
+        voiceConversation: VoiceConversation? = nil
     ) {
         self.pasteboard = pasteboard
         let activeSettings = settings ?? AppSettings()
@@ -153,6 +165,8 @@ final class InputController: ObservableObject {
         self.translationResponseTimeout = translationResponseTimeout
         self.readFocusedTarget = readFocusedTarget
         self.accessibilityAccess = accessibilityAccess
+        self.frontmostApplication = frontmostApplication
+        self.voiceConversation = voiceConversation
     }
 
     var busy: Bool {
@@ -204,9 +218,11 @@ final class InputController: ObservableObject {
         settings.setAutomaticallySubmits(enabled, to: bundleIdentifier)
     }
 
-    var supportsReplyReading: Bool { TerminalReplyReader.supports(targetBundleIdentifier) }
-    var targetSymbol: String { supportsReplyReading || targetBundleIdentifier == PasteDestination.herdr.rawValue
-        ? "terminal" : "app" }
+    var supportsReplyReading: Bool { replyTerminal != nil }
+    var targetSymbol: String {
+        TerminalReplyReader.supports(targetBundleIdentifier) || targetBundleIdentifier == PasteDestination.herdr.rawValue
+            ? "terminal" : "app"
+    }
 
     var pasteActionTitle: String {
         if willSubmitPrompt { return L10n.text("粘贴并提交") }
@@ -309,6 +325,7 @@ final class InputController: ObservableObject {
     private func setLanguagePair(_ pair: TranslationPair) {
         guard canSwitchMode, pair.isSelectable, pair != settings.translationPair else { return }
         settings.translationPair = pair
+        onLanguagePairChange?(pair)
         resetPreview()
     }
 
@@ -414,13 +431,29 @@ final class InputController: ObservableObject {
         panel?.focusEditor()
     }
 
+    func applyVoiceDraft(_ draft: String) {
+        guard mode == .compose, !isDelivering, !isSwitchingMode, text != draft else { return }
+        isApplyingVoiceDraft = true
+        text = draft
+        isApplyingVoiceDraft = false
+    }
+
+    func updateVoiceVisibility(active: Bool) {
+        panel?.hidesOnDeactivate = !settings.panelPinned && !active
+    }
+
+    func updateVoiceRecording(_ recording: Bool) {
+        isVoiceRecording = recording
+        topDock?.setVoiceRecording(recording)
+    }
+
     func openReplyFromClipboard() {
         translateClipboard()
         showPanel()
     }
 
     private var replyTerminal: NSRunningApplication? {
-        let frontmost = NSWorkspace.shared.frontmostApplication
+        let frontmost = frontmostApplication()
         if let frontmost, TerminalReplyReader.supports(frontmost.bundleIdentifier) { return frontmost }
         // A newly selected app must not inherit the last terminal's reply session.
         if let frontmost, frontmost != .current { return nil }
@@ -436,7 +469,7 @@ final class InputController: ObservableObject {
 
     func showReplyMode() {
         guard canSwitchMode, mode != .readReply else { return }
-        if TerminalReplyReader.supports(replyTerminal?.bundleIdentifier) {
+        if supportsReplyReading {
             openLatestTerminalReply()
         } else {
             revealsReplySource = false
@@ -626,9 +659,11 @@ final class InputController: ObservableObject {
         panel?.applyTopDock(docked, besideLauncher: docked != nil && settings.dockedBesideLauncher,
                             restoreFloating: restoreFloating)
         if topDock == nil {
-            topDock = TopDockPanel(action: { [weak self] in self?.toggleTopDockPanel() },
-                                  onMove: { [weak self] frame, screen in self?.moveTopDockLauncher(frame, on: screen) },
-                                  onResetPosition: { [weak self] in self?.resetTopDockLauncherPosition() })
+            let dock = TopDockPanel(action: { [weak self] in self?.toggleTopDockPanel() },
+                                    onMove: { [weak self] frame, screen in self?.moveTopDockLauncher(frame, on: screen) },
+                                    onResetPosition: { [weak self] in self?.resetTopDockLauncherPosition() })
+            dock.setVoiceRecording(isVoiceRecording)
+            topDock = dock
         }
         guard topDock?.activeLayout == nil else { return }
         if docked != nil, !settings.dockedBesideLauncher, panel?.isVisible == true {
@@ -700,7 +735,8 @@ final class InputController: ObservableObject {
 
     private var shouldCollapseUnfocusedPanel: Bool {
         // A system download sheet can temporarily take key focus from the floating panel.
-        settings.topDockEnabled && !settings.panelPinned && !isDelivering && request?.availability != .supported
+        settings.topDockEnabled && !settings.panelPinned && voiceConversation?.active != true
+            && !isDelivering && request?.availability != .supported
     }
 
     func togglePanelPin() {
@@ -715,7 +751,7 @@ final class InputController: ObservableObject {
 
     func pinnedPanelBecameKey() {
         guard settings.panelPinned, !isDelivering else { return }
-        let frontmost = NSWorkspace.shared.frontmostApplication
+        let frontmost = frontmostApplication()
         let source = frontmost == NSRunningApplication.current ? previousApp : frontmost
         captureApplicationTarget(from: source)
     }
@@ -737,7 +773,7 @@ final class InputController: ObservableObject {
             refreshTopDock()
         }
         guard panel?.isKeyWindow != true, !isDelivering else { return }
-        let frontmost = originalApp ?? NSWorkspace.shared.frontmostApplication
+        let frontmost = originalApp ?? frontmostApplication()
         captureApplicationTarget(from: frontmost)
         cancelConfirmation()
         if panel == nil {
@@ -1122,8 +1158,11 @@ final class InputController: ObservableObject {
                 }
                 self.logger.debug("Posted application input events")
                 if self.settings.clearAfterPaste {
+                    self.isApplyingVoiceDraft = true
                     self.text = ""
+                    self.isApplyingVoiceDraft = false
                     self.result = ""
+                    self.voiceConversation?.clearDraft()
                 }
                 self.state = .idle
                 if !self.settings.panelPinned {

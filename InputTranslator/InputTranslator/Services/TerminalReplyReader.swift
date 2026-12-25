@@ -1,6 +1,11 @@
 import AppKit
 
 enum TerminalReplyReader {
+    struct Location: Equatable, Sendable {
+        let tty: String
+        let job: TerminalJob
+    }
+
     static func supports(_ bundleIdentifier: String?) -> Bool {
         guard let bundleIdentifier else { return false }
         return [
@@ -19,22 +24,39 @@ enum TerminalReplyReader {
 
     static func latest(in terminal: NSRunningApplication?) async throws -> TerminalReply {
         guard let terminal, !terminal.isTerminated else { throw Failure.terminalRequired }
+        if terminal.bundleIdentifier == PasteDestination.nodalStudio.bundleIdentifier {
+            let pid = terminal.processIdentifier
+            return try await runOnQueue { try readNodalStudio(pid: pid) }
+        }
+        let location = try await locate(in: terminal)
+        guard let message = try TerminalReplyStore().latest(for: location.job) else { throw Failure.replyUnavailable }
+        return message
+    }
+
+    static func locate(in terminal: NSRunningApplication?) async throws -> Location {
+        guard let terminal, !terminal.isTerminated else { throw Failure.terminalRequired }
         switch terminal.bundleIdentifier {
         case PasteDestination.terminal.bundleIdentifier:
             let command = #"tell application id "com.apple.Terminal" to get tty of selected tab of front window"#
-            return try await runOnQueue { try read(command) }
+            return try await runOnQueue { try locate(command) }
         case PasteDestination.iTerm.bundleIdentifier:
             let command = #"tell application id "com.googlecode.iterm2" to get tty of current session of current window"#
-            return try await runOnQueue { try read(command) }
+            return try await runOnQueue { try locate(command) }
         case PasteDestination.nodalStudio.bundleIdentifier:
             let pid = terminal.processIdentifier
-            return try await runOnQueue { try readNodalStudio(pid: pid) }
+            return try await runOnQueue {
+                guard let focus = try? NodalStudioAdapter.focus(for: pid),
+                      let job = NodalStudioAdapter.terminalJob(for: focus) else {
+                    throw Failure.sessionUnavailable
+                }
+                return Location(tty: focus.tty ?? "\(focus.window)/\(focus.terminal)", job: job)
+            }
         default:
             throw Failure.terminalRequired
         }
     }
 
-    private static func runOnQueue(_ work: @escaping @Sendable () throws -> TerminalReply) async throws -> TerminalReply {
+    private static func runOnQueue<T: Sendable>(_ work: @escaping @Sendable () throws -> T) async throws -> T {
         try Task.checkCancellation()
         return try await withCheckedThrowingContinuation { continuation in
             // AppleScript permits background use when all scripting work is serialized.
@@ -44,7 +66,7 @@ enum TerminalReplyReader {
         }
     }
 
-    nonisolated private static func read(_ command: String) throws -> TerminalReply {
+    nonisolated private static func locate(_ command: String) throws -> Location {
         let script = NSAppleScript(source: "with timeout of 3 seconds\n" + command + "\nend timeout")
         var error: NSDictionary?
         let result = script?.executeAndReturnError(&error)
@@ -54,8 +76,7 @@ enum TerminalReplyReader {
         guard let tty = result?.stringValue, let job = TerminalJob.foreground(in: tty) else {
             throw Failure.sessionUnavailable
         }
-        guard let message = try TerminalReplyStore().latest(for: job) else { throw Failure.replyUnavailable }
-        return message
+        return Location(tty: tty, job: job)
     }
 
     nonisolated static func readNodalStudio(

@@ -88,7 +88,7 @@ final class FloatingPanel: NSPanel, NSWindowDelegate {
     }
 
     func applyPin(_ pinned: Bool) {
-        hidesOnDeactivate = !pinned
+        hidesOnDeactivate = !pinned && controller?.voiceConversation?.active != true
         collectionBehavior = pinned ? [.canJoinAllSpaces, .canJoinAllApplications] : [.fullScreenAuxiliary, .moveToActiveSpace]
         if pinned {
             level = .floating

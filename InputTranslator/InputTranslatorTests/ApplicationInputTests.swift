@@ -52,7 +52,7 @@ final class ApplicationInputTests: XCTestCase {
         let element = AXUIElementCreateApplication(app.processIdentifier)
         let target = ApplicationTarget(pid: app.processIdentifier, launchDate: app.launchDate, window: element, input: element)
         let controller = InputController(settings: try settings(["autoSubmit": true]), readFocusedTarget: { _ in target },
-                                         accessibilityAccess: { true })
+                                         accessibilityAccess: { true }, frontmostApplication: { app })
         controller.activeApplicationChanged(to: app)
         for _ in 0..<50 where controller.target == nil { try await Task.sleep(for: .milliseconds(10)) }
         XCTAssertEqual(controller.target, target)
@@ -65,6 +65,20 @@ final class ApplicationInputTests: XCTestCase {
         XCTAssertTrue(controller.willSubmitPrompt)
         controller.text += "\nThen run tests."
         XCTAssertFalse(controller.willSubmitPrompt)
+    }
+
+    @MainActor func testFixedPasteDestinationDoesNotHideReplyReadingInTerminal() throws {
+        let terminals = NSRunningApplication.runningApplications(withBundleIdentifier: PasteDestination.terminal.rawValue)
+            + NSRunningApplication.runningApplications(withBundleIdentifier: PasteDestination.iTerm.rawValue)
+        guard let terminal = terminals.first else { throw XCTSkip("A running Terminal or iTerm2 is required") }
+        let controller = InputController(settings: try settings(), accessibilityAccess: { false },
+                                         frontmostApplication: { terminal })
+        controller.activeApplicationChanged(to: terminal)
+        XCTAssertTrue(controller.supportsReplyReading)
+
+        controller.selectPasteDestination(PasteDestination(rawValue: "com.apple.TextEdit"))
+        XCTAssertNil(controller.targetBundleIdentifier)
+        XCTAssertTrue(controller.supportsReplyReading)
     }
 
     @MainActor func testEditableRolesExcludeSecureDisabledAndReadOnlyFields() {

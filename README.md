@@ -37,6 +37,12 @@ Press **⌘↵** or click **Paste to [app name]** to paste a single-line transla
 
 **Automatically press Enter after pasting** is saved separately for each app and is off for new apps. Configure it in **Settings → Input**, or in the menu bar for the current target. Existing Terminal/iTerm2 preferences are preserved. Submit multiline prompts manually. If focus or permission changes, your draft and translation stay in the panel. Automatic reply reading remains available only in Terminal and iTerm2; use **Read Clipboard** for replies from Herdr and other apps.
 
+## Voice input
+
+On macOS 26 or later, press **⌃⌥Space** (customizable in **Settings → Shortcuts**), click **Voice Input** in **Write Prompt**, or choose **Start Voice Input** from the menu bar. Voice input works with any app or assistant without requiring hooks or a specific terminal.
+
+Allow microphone access when prompted. InputTranslator transcribes speech on device in your current source language directly into the prompt editor and updates the live translation preview. You can pause, resume, edit the text manually, switch languages, or press **⌘↵** to translate and paste or copy at any time. Recording automatically stops after 5 minutes of continuous silence while keeping everything already transcribed.
+
 ## Read an assistant reply
 
 In **Settings → Assistants**, click **Connect** for your assistant. Use **Repair** if you move the app or the connection is incomplete. **Disconnect** removes the hooks added by InputTranslator.

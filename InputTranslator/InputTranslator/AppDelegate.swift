@@ -1,25 +1,36 @@
 import AppKit
+import Combine
 import ServiceManagement
 import SwiftUI
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemValidation {
-    private let controller = InputController()
+    private let voice = VoiceConversation()
+    private lazy var controller = InputController(voiceConversation: voice)
     private var updater: AppUpdater { controller.updater }
     private lazy var hotkeys = HotkeyManager { [weak self] in self?.controller.toggleComposer() }
     private lazy var replyHotkey = HotkeyManager(signature: 0x49545252) { [weak self] in
         self?.controller.openLatestTerminalReply()
     }
+    private lazy var voiceHotkey = HotkeyManager(signature: 0x49545643) { [weak self] in
+        self?.toggleVoice()
+    }
     private var statusItem: NSStatusItem?
     private var settingsWindow: NSWindow?
     private var replyChanges: DispatchSourceFileSystemObject?
     private var nodalStudioFocusChanges: DispatchSourceFileSystemObject?
+    private var voiceIndicator: AnyCancellable?
+    private var voiceVisibility: AnyCancellable?
+    private var voiceAttention: AnyCancellable?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
         installEditMenu()
         controller.onOpenSettings = { [weak self] in self?.openSettings() }
         controller.onOpenConnections = { [weak self] in self?.openAssistantConnections() }
+        controller.onStartVoice = { [weak self] in self?.startVoice() }
+        controller.onLanguagePairChange = { [weak self] pair in self?.updateVoiceLanguage(pair) }
+        voice.onDraftChange = { [weak self] text in self?.controller.applyVoiceDraft(text) }
         replyChanges = try? TerminalReplyStore().observeChanges { [weak self] in
             self?.controller.refreshLiveReply()
         }
@@ -37,6 +48,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         menu.delegate = self
         item.menu = menu
         statusItem = item
+        voiceIndicator = voice.$recording.removeDuplicates().sink { [weak self] recording in
+            self?.updateVoiceIndicator(recording: recording)
+            self?.controller.updateVoiceRecording(recording)
+        }
+        voiceVisibility = voice.$active.removeDuplicates().sink { [weak self] active in
+            self?.controller.updateVoiceVisibility(active: active)
+        }
+        voiceAttention = voice.$requiresAttention.removeDuplicates().filter { $0 }.sink { [weak self] _ in
+            Task { @MainActor in
+                guard let self, self.voice.requiresAttention else { return }
+                self.controller.showComposer()
+            }
+        }
         NotificationCenter.default.addObserver(
             self, selector: #selector(settingsBecameKey(_:)), name: NSWindow.didBecomeKeyNotification, object: nil
         )
@@ -47,12 +71,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             self, selector: #selector(activeApplicationChanged(_:)),
             name: NSWorkspace.didActivateApplicationNotification, object: nil
         )
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self, selector: #selector(stopVoiceForSleep), name: NSWorkspace.willSleepNotification, object: nil
+        )
 
         let hotkey = controller.settings.hotkey
         if !hotkeys.register(hotkey) {
             controller.hotkeyMessage = LocalizedMessage("无法注册 %@。请在设置中选择其他快捷键。") { [hotkey.title] }
         }
         controller.replyShortcutAvailable = replyHotkey.register(.readReply)
+        if #available(macOS 26, *) {
+            let voiceKey = controller.settings.voiceHotkey
+            if !voiceHotkey.register(voiceKey) {
+                controller.voiceHotkeyMessage = LocalizedMessage("无法注册 %@。请在设置中选择其他快捷键。") { [voiceKey.title] }
+            }
+        }
         controller.restorePinnedPanel()
 
         updater.start()
@@ -109,6 +142,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        voice.stop()
         controller.savePanelPlacement()
         replyChanges?.cancel()
         nodalStudioFocusChanges?.cancel()
@@ -116,6 +150,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         NSWorkspace.shared.notificationCenter.removeObserver(self)
         hotkeys.stop()
         replyHotkey.stop()
+        voiceHotkey.stop()
     }
 
     func applicationDidChangeScreenParameters(_ notification: Notification) {
@@ -138,6 +173,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             reply.title += "    " + Hotkey.readReply.title
         }
         add(L10n.text("翻译剪贴板"), #selector(translateClipboard), to: menu)
+        if #available(macOS 26, *) {
+            let voiceItem = add(L10n.text(voice.active ? "结束语音输入" : "开启语音输入"), #selector(toggleVoice), to: menu)
+            if controller.voiceHotkeyMessage == nil {
+                voiceItem.title += "    " + controller.settings.voiceHotkey.title
+            }
+            if voice.recording || voice.paused {
+                add(L10n.text(voice.paused ? "恢复语音" : "暂停语音"), #selector(toggleVoicePause), to: menu)
+            }
+        }
         let pin = add(L10n.text("置顶浮窗"), #selector(togglePanelPin), to: menu)
         pin.state = controller.settings.panelPinned ? .on : .off
         let topDock = add(L10n.text("顶部停靠"), #selector(toggleTopDock), to: menu)
@@ -180,6 +224,46 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
 
     @objc private func openInput() {
         controller.showComposer()
+    }
+
+    @objc private func toggleVoice() {
+        if voice.active { voice.stop(); return }
+        startVoice()
+    }
+
+    private func startVoice() {
+        guard #available(macOS 26, *), !voice.active else { return }
+        controller.showComposer()
+        let pair = controller.settings.translationPair
+        voice.start(pair: pair, initialText: controller.text, capture: { receive, failure in
+            try await VoiceSpeechCapture.microphone(language: pair.source, receive: receive, failure: failure)
+        })
+    }
+
+    private func updateVoiceLanguage(_ pair: TranslationPair) {
+        guard #available(macOS 26, *), voice.active else { return }
+        voice.updateLanguagePair(pair) { receive, failure in
+            try await VoiceSpeechCapture.microphone(language: pair.source, receive: receive, failure: failure)
+        }
+    }
+
+    @objc private func toggleVoicePause() {
+        if voice.paused {
+            voice.resume(keeping: controller.mode == .compose ? controller.text : nil)
+        } else {
+            voice.pause()
+        }
+    }
+
+    @objc private func stopVoiceForSleep() {
+        if voice.active { voice.stop() }
+    }
+
+    private func updateVoiceIndicator(recording: Bool) {
+        let icon = recording ? NSImage(systemSymbolName: "mic.fill", accessibilityDescription: L10n.text("麦克风已开启"))
+            : NSImage(resource: .statusItemIcon)
+        statusItem?.button?.image = icon
+        statusItem?.button?.toolTip = recording ? L10n.text("麦克风已开启") : "InputTranslator"
     }
 
     @objc private func translateClipboard() {
@@ -230,6 +314,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             return controller.submissionBundleIdentifier != nil && !controller.isDelivering
         }
         if menuItem.action == #selector(selectTerminal(_:)) { return !controller.isDelivering }
+        if menuItem.action == #selector(toggleVoicePause) { return voice.recording || voice.canResume }
         return true
     }
 
@@ -269,6 +354,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             window.contentView = NSHostingView(rootView: SettingsView(
                 controller: controller,
                 updateHotkey: { [weak self] hotkey in self?.updateHotkey(hotkey) },
+                updateVoiceHotkey: { [weak self] hotkey in self?.updateVoiceHotkey(hotkey) },
                 settings: controller.settings
             ))
             window.setContentSize(SettingsView.windowSize)
@@ -303,6 +389,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     }
 
     private func updateHotkey(_ hotkey: Hotkey) {
+        if #available(macOS 26, *), hotkey == controller.settings.voiceHotkey {
+            controller.hotkeyMessage = LocalizedMessage("无法注册 %@，已用于语音输入。") { [hotkey.title] }
+            return
+        }
         if hotkeys.register(hotkey) {
             controller.settings.saveHotkey(hotkey)
             controller.hotkeyMessage = nil
@@ -311,6 +401,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             }
         } else {
             controller.hotkeyMessage = LocalizedMessage("无法注册 %@，可能已被系统或其他应用占用。") { [hotkey.title] }
+        }
+    }
+
+    private func updateVoiceHotkey(_ hotkey: Hotkey) {
+        guard #available(macOS 26, *) else { return }
+        if hotkey == controller.settings.hotkey || hotkey == .readReply {
+            controller.voiceHotkeyMessage = LocalizedMessage("无法注册 %@，已被其他操作使用。") { [hotkey.title] }
+            return
+        }
+        if voiceHotkey.register(hotkey) {
+            controller.settings.saveVoiceHotkey(hotkey)
+            controller.voiceHotkeyMessage = nil
+        } else {
+            controller.voiceHotkeyMessage = LocalizedMessage("无法注册 %@，可能已被系统或其他应用占用。") { [hotkey.title] }
         }
     }
 }

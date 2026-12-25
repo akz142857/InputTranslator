@@ -1,7 +1,7 @@
 import Darwin
 import Foundation
 
-nonisolated struct TerminalJob: Codable, Equatable {
+nonisolated struct TerminalJob: Codable, Equatable, Sendable {
     let device: UInt32
     let group: pid_t
     let startedSeconds: UInt64
@@ -11,7 +11,9 @@ nonisolated struct TerminalJob: Codable, Equatable {
         var pid = getppid()
         for _ in 0..<16 {
             guard pid > 1, let process = processInfo(pid) else { return nil }
-            if process.e_tdev != UInt32.max, process.pbi_pgid > 1,
+            // Codex can launch a hook in its own process group. Its foreground ancestor
+            // is the session that Terminal can resolve from the selected tab.
+            if process.e_tdev != UInt32.max, process.pbi_pgid > 1, process.pbi_pgid == process.e_tpgid,
                let group = groupIdentity(process.pbi_pgid, on: process.e_tdev) {
                 return group
             }

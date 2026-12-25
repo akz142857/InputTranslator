@@ -253,6 +253,24 @@ final class InputTranslatorUITests: XCTestCase {
     }
 
     @MainActor
+    func testComposerShowsVoiceInputBeforeStartingAConversation() throws {
+        guard #available(macOS 26, *) else { throw XCTSkip("Voice Input requires macOS 26.") }
+        let app = XCUIApplication()
+        app.launchArguments = ["-panelPinned", "NO", "-topDockEnabled", "YES",
+                               "-topDockPanelDetached", "NO", "-interfaceLanguage", "zh-Hans"]
+        app.launch()
+        defer { app.terminate() }
+
+        let panel = openComposer(in: app)
+        let voice = panel.buttons["start-voice-input"]
+        XCTAssertTrue(voice.exists)
+        XCTAssertTrue(voice.isHittable)
+        XCTAssertEqual(voice.label, "语音输入")
+        XCTAssertGreaterThan(panel.buttons["paste-to-terminal"].frame.minX, voice.frame.maxX)
+        XCTAssertFalse(panel.descendants(matching: .any)["voice-conversation-status"].exists)
+    }
+
+    @MainActor
     func testSettingsButtonFollowsPinAndOpensSettings() {
         let app = XCUIApplication()
         app.launchArguments = ["-panelPinned", "NO", "-topDockEnabled", "YES", "-interfaceLanguage", "zh-Hans"]

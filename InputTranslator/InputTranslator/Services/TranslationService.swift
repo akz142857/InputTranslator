@@ -168,22 +168,34 @@ nonisolated struct ProtectedPrompt: Sendable {
         var prose: [Substring] = []
         var cursor = text.startIndex
 
-        Self.codePattern.enumerateMatches(in: text, options: .reportProgress,
-                                          range: NSRange(text.startIndex..., in: text)) { match, _, stop in
-            if Task.isCancelled {
-                stop.pointee = true
-                return
-            }
-            guard let match, let range = Range(match.range, in: text) else { return }
+        func appendCode(_ range: Range<String.Index>, fenced: Bool) {
             let token = "\(prefix)CODE\(fragments.count)QXZ"
-            let fenced = match.range(at: 1).location != NSNotFound
-            let code = String(text[range])
             let leadingText = text[cursor..<range.lowerBound]
             source += leadingText + token
             prose.append(leadingText)
-            fragments.append((token, code, fenced))
+            fragments.append((token, String(text[range]), fenced))
             cursor = range.upperBound
         }
+
+        func appendCodeMatches(before end: String.Index) {
+            Self.codePattern.enumerateMatches(in: text, options: .reportProgress,
+                                              range: NSRange(cursor..<end, in: text)) { match, _, stop in
+                if Task.isCancelled {
+                    stop.pointee = true
+                    return
+                }
+                guard let match, let range = Range(match.range, in: text) else { return }
+                appendCode(range, fenced: match.range(at: 1).location != NSNotFound)
+            }
+        }
+
+        if text.contains("```") || text.contains("~~~") {
+            for range in ReplyMarkdown(text).fencedCodeRanges {
+                appendCodeMatches(before: range.lowerBound)
+                appendCode(range, fenced: true)
+            }
+        }
+        appendCodeMatches(before: text.endIndex)
         source += text[cursor...]
         prose.append(text[cursor...])
         self.source = source

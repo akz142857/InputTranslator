@@ -22,6 +22,13 @@ struct ContentView: View {
 
             Divider()
 
+            if let voice = controller.voiceConversation {
+                VoiceConversationStrip(voice: voice, currentEditorText: {
+                    controller.mode == .compose ? controller.text : nil
+                })
+                .padding(.horizontal, 20)
+            }
+
             Group {
                 if readingReply {
                     reader
@@ -439,6 +446,13 @@ struct ContentView: View {
                 }
             }
             Spacer()
+            if #available(macOS 26, *), let voice = controller.voiceConversation,
+               !controller.isDelivering, !controller.isConfirming {
+                VoiceInputButton(
+                    voice: voice,
+                    shortcutTitle: controller.voiceHotkeyMessage == nil ? settings.voiceHotkey.title : nil
+                ) { controller.onStartVoice?() }
+            }
             composerActions
         }
         .frame(minHeight: 28)
@@ -531,6 +545,109 @@ struct ContentView: View {
                 .opacity(0.88)
                 .accessibilityHidden(true)
         }
+    }
+}
+
+private struct VoiceInputButton: View {
+    @ObservedObject var voice: VoiceConversation
+    let shortcutTitle: String?
+    let start: () -> Void
+
+    var body: some View {
+        if !voice.active {
+            TranslationActionButton(action: start) {
+                Label(L10n.text("语音输入"), systemImage: "mic")
+            }
+            .accessibilityIdentifier("start-voice-input")
+            .help(shortcutTitle.map { L10n.text("开启语音输入") + " · " + $0 } ?? L10n.text("开启语音输入"))
+            .fixedSize()
+        }
+    }
+}
+
+private struct VoiceConversationStrip: View {
+    @ObservedObject var voice: VoiceConversation
+    let currentEditorText: () -> String?
+
+    private var showsStandaloneDraft: Bool {
+        !voice.draft.isEmpty && currentEditorText() == nil
+    }
+
+    var body: some View {
+        if voice.active || voice.status != nil || showsStandaloneDraft {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 8) {
+                    if let status = voice.status {
+                        HStack(spacing: 6) {
+                            Label(status, systemImage: voice.recording ? "mic.fill" : "mic.slash")
+                                .accessibilityIdentifier("voice-conversation-status")
+                            if voice.recording {
+                                VoiceLevelMeter(level: voice.level)
+                                    .accessibilityHidden(true)
+                            }
+                        }
+                    }
+                    Spacer()
+                    if voice.offersMicrophoneSettings {
+                        if #available(macOS 26, *) {
+                            Button(L10n.text("打开麦克风设置…")) {
+                                VoiceSpeechCapture.openMicrophoneSettings()
+                            }
+                            .buttonStyle(.link)
+                        }
+                    }
+                    if voice.paused || voice.recording {
+                        Button(L10n.text(voice.paused ? "恢复语音" : "暂停语音")) {
+                            if voice.paused {
+                                voice.resume(keeping: currentEditorText())
+                            } else {
+                                voice.pause()
+                            }
+                        }
+                        .buttonStyle(.borderless)
+                        .disabled(voice.paused && !voice.canResume)
+                    }
+                    if voice.active {
+                        Button(L10n.text("结束语音")) { voice.stop() }
+                            .buttonStyle(.borderless)
+                    } else if voice.status != nil {
+                        Button(L10n.text("关闭")) { voice.clearStatus() }
+                            .buttonStyle(.borderless)
+                    }
+                }
+                if showsStandaloneDraft {
+                    Text(voice.draft)
+                        .lineLimit(3)
+                        .textSelection(.enabled)
+                        .accessibilityIdentifier("voice-conversation-draft")
+                    if voice.paused || !voice.active {
+                        Button(L10n.text("复制语音草稿")) {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(voice.draft, forType: .string)
+                        }
+                        .buttonStyle(.borderless)
+                    }
+                }
+            }
+            .font(.callout)
+        }
+    }
+}
+
+private struct VoiceLevelMeter: View {
+    let level: Double
+    private let weights: [Double] = [0.55, 1.0, 0.8, 0.45]
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(Array(weights.enumerated()), id: \.offset) { _, weight in
+                Capsule()
+                    .fill(Color.accentColor.opacity(0.85))
+                    .frame(width: 2.5, height: 3 + 9 * min(1, level * weight))
+            }
+        }
+        .frame(height: 12)
+        .animation(.easeOut(duration: 0.08), value: level)
     }
 }
 

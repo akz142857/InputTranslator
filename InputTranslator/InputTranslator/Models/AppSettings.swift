@@ -59,6 +59,9 @@ struct Hotkey: Equatable {
     static let readReply = Self(
         keyCode: UInt32(kVK_Space), modifiers: UInt32(cmdKey | optionKey | shiftKey), keyLabel: "Space"
     )
+    static let voiceInput = Self(
+        keyCode: UInt32(kVK_Space), modifiers: UInt32(controlKey | optionKey), keyLabel: "Space"
+    )
 
     init(keyCode: UInt32, modifiers: UInt32, keyLabel: String) {
         self.keyCode = keyCode
@@ -135,6 +138,7 @@ final class AppSettings: ObservableObject {
         didSet { defaults.set([translationPair.source.id, translationPair.target.id], forKey: "translationLanguages") }
     }
     @Published private(set) var hotkey: Hotkey
+    @Published private(set) var voiceHotkey: Hotkey
     @Published private(set) var loginStatus: SMAppService.Status
     private(set) var pinnedPanelPlacement: PinnedPanelPlacement?
     private(set) var dockedPanelPlacement: PinnedPanelPlacement?
@@ -190,6 +194,15 @@ final class AppSettings: ObservableObject {
         } else {
             hotkey = .standard
         }
+        if let keyLabel = defaults.string(forKey: "voiceHotkeyLabel") {
+            voiceHotkey = Hotkey(
+                keyCode: UInt32(clamping: defaults.integer(forKey: "voiceHotkeyKeyCode")),
+                modifiers: UInt32(clamping: defaults.integer(forKey: "voiceHotkeyModifiers")),
+                keyLabel: keyLabel
+            )
+        } else {
+            voiceHotkey = .voiceInput
+        }
         loginStatus = SMAppService.mainApp.status
     }
 
@@ -232,6 +245,13 @@ final class AppSettings: ObservableObject {
         defaults.set(value.keyCode, forKey: "hotkeyKeyCode")
         defaults.set(value.modifiers, forKey: "hotkeyModifiers")
         defaults.set(value.keyLabel, forKey: "hotkeyLabel")
+    }
+
+    func saveVoiceHotkey(_ value: Hotkey) {
+        voiceHotkey = value
+        defaults.set(value.keyCode, forKey: "voiceHotkeyKeyCode")
+        defaults.set(value.modifiers, forKey: "voiceHotkeyModifiers")
+        defaults.set(value.keyLabel, forKey: "voiceHotkeyLabel")
     }
 
     func refreshLoginStatus() {

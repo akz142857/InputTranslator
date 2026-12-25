@@ -183,6 +183,12 @@ final class TopDockPanel: NSPanel {
         host.rootView.language = L10n.language
     }
 
+    func setVoiceRecording(_ recording: Bool) {
+        if host.rootView.voiceRecording != recording {
+            host.rootView.voiceRecording = recording
+        }
+    }
+
     func show(at layout: TopDockLayout, expanded: Bool) {
         guard activeLayout == nil else { return }
         if host.rootView.expanded != expanded { host.rootView.expanded = expanded }
@@ -366,6 +372,7 @@ private struct DockMorphSurface: View {
 private struct TopDockControl: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var expanded: Bool
+    var voiceRecording = false
     var language = L10n.language
     var feedback: String?
     var surface: TopDockPanel.Surface?
@@ -394,10 +401,23 @@ private struct TopDockControl: View {
     private var control: some View {
         Button(action: action) {
             HStack(spacing: 6) {
-                Image(systemName: feedback == nil ? "character.bubble" : "checkmark")
-                Text(L10n.text(feedback ?? "翻译"))
-                    .contentTransition(.opacity)
-                if feedback == nil {
+                if let feedback {
+                    Image(systemName: "checkmark")
+                    Text(L10n.text(feedback))
+                        .contentTransition(.opacity)
+                } else if voiceRecording {
+                    Image(systemName: "mic.fill")
+                        .foregroundStyle(.red)
+                    Text(L10n.text("录音中"))
+                        .contentTransition(.opacity)
+                    Image(systemName: "chevron.down")
+                        .font(.caption2.weight(.semibold))
+                        .rotationEffect(.degrees(expanded ? 180 : 0))
+                        .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: expanded)
+                } else {
+                    Image(systemName: "character.bubble")
+                    Text(L10n.text("翻译"))
+                        .contentTransition(.opacity)
                     Image(systemName: "chevron.down")
                         .font(.caption2.weight(.semibold))
                         .rotationEffect(.degrees(expanded ? 180 : 0))
@@ -408,6 +428,7 @@ private struct TopDockControl: View {
             .frame(width: buttonSize.width, height: buttonSize.height)
             .contentShape(Capsule())
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.16), value: feedback)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.16), value: voiceRecording)
         }
         .buttonStyle(.plain)
         .allowsWindowActivationEvents()
